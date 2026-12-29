@@ -28,7 +28,9 @@ public class AiBrain {
 
     private static final String PREFS = "aira";
     private static final String KEY_API = "gemini_api_key";
-    private static final String MODEL = "gemini-2.5-flash";
+    private static final String[] MODELS = {
+            "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"
+    };
     private static final java.util.concurrent.ExecutorService EXECUTOR =
             Executors.newSingleThreadExecutor();
 
@@ -48,7 +50,7 @@ public class AiBrain {
     public static void saveKey(Context ctx, String key) {
         SharedPreferences.Editor e =
                 ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
-        e.putString(KEY_API, key.trim()).apply();
+        e.putString(KEY_API, key.replaceAll("\\s+", "")).apply();
     }
 
     private static final String SYSTEM_PROMPT =
@@ -83,8 +85,8 @@ public class AiBrain {
             try {
                 result = callGemini(apiKey, userText, AiraMemory.contextForAi(ctx));
             } catch (Exception e) {
-                result = "ANSWER: Sorry, AI brain e connect korte parlam na. "
-                        + "Internet ar API key ta check koro.";
+                result = "ANSWER: Sorry, AI brain e connect korte parlam na ("
+                        + e.getClass().getSimpleName() + "). Internet check koro.";
             }
             String finalResult = result;
             main.post(() -> callback.onResult(finalResult));
@@ -92,8 +94,22 @@ public class AiBrain {
     }
 
     private static String callGemini(String apiKey, String userText, String memoryContext) throws Exception {
+        String lastError = "";
+        for (String model : MODELS) {
+            String[] outcome = callModel(apiKey, model, userText, memoryContext);
+            if (outcome[0] != null) return outcome[0];
+            lastError = outcome[1];
+            // Only try the next model when this one is unavailable.
+            if (!lastError.contains("(404)") && !lastError.contains("(400)")) break;
+        }
+        return "ANSWER: " + lastError;
+    }
+
+    /** Returns {result, null} on success or {null, errorMessage}. */
+    private static String[] callModel(String apiKey, String model,
+                                      String userText, String memoryContext) throws Exception {
         URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
-                + MODEL + ":generateContent");
+                + model + ":generateContent");
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", "application/json");
@@ -120,7 +136,7 @@ public class AiBrain {
         java.io.InputStream stream = code == 200
                 ? conn.getInputStream() : conn.getErrorStream();
         if (stream == null) {
-            return "ANSWER: AI API error (" + code + "). API key ta thik ache kina dekho.";
+            return new String[]{null, "AI API error (" + code + "). API key ta thik ache kina dekho."};
         }
         BufferedReader reader = new BufferedReader(new InputStreamReader(
                 stream, StandardCharsets.UTF_8));
@@ -130,15 +146,23 @@ public class AiBrain {
         reader.close();
 
         if (code != 200) {
-            return "ANSWER: AI API error (" + code + "). API key ta thik ache kina dekho.";
+            String detail = "";
+            try {
+                detail = new JSONObject(sb.toString()).getJSONObject("error")
+                        .optString("message", "");
+            } catch (Exception ignored) {
+            }
+            if (detail.length() > 140) detail = detail.substring(0, 140);
+            return new String[]{null, "AI API error (" + code + ")"
+                    + (detail.isEmpty() ? "" : ": " + detail)};
         }
         JSONObject resp = new JSONObject(sb.toString());
         if (!resp.has("candidates") || resp.getJSONArray("candidates").length() == 0) {
-            return "ANSWER: Eita niye ami bolte parbo na, onno kichu bolo.";
+            return new String[]{"ANSWER: Eita niye ami bolte parbo na, onno kichu bolo.", null};
         }
-        return resp.getJSONArray("candidates").getJSONObject(0)
+        return new String[]{resp.getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts")
                 .getJSONObject(0).getString("text").trim()
-                .replaceAll("(?s)```[a-z]*", "").replace("`", "").trim();
+                .replaceAll("(?s)```[a-z]*", "").replace("`", "").trim(), null};
     }
 }

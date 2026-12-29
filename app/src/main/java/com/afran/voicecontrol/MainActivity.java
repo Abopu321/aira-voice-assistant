@@ -306,25 +306,29 @@ public class MainActivity extends Activity {
     }
 
     private void speak(String msg) {
-        // Neural Bangla voice first (offline), system voice as fallback.
+        // 1) Online Bangla voice (best quality), 2) offline neural,
+        // 3) system voice.
+        if (OnlineVoice.enabled(this)) {
+            boolean started = OnlineVoice.get(this).speak(msg, success -> {
+                if (!success) speakOffline(msg);
+                else afterSpeak();
+            });
+            if (started) return;
+        }
+        speakOffline(msg);
+    }
+
+    private void speakOffline(String msg) {
         if (PiperTts.enabled(this)) {
             boolean started = PiperTts.get(this).speak(msg, success -> {
                 if (!success) {
-                    // Neural voice failed: use system voice for this reply.
                     if (tts != null && ttsReady) {
                         lastUtteranceId = "aira-" + System.currentTimeMillis();
                         tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, lastUtteranceId);
                         return;
                     }
                 }
-                boolean shouldListen = listenAfterSpeak
-                        || AiraMemory.conversationMode(MainActivity.this);
-                listenAfterSpeak = false;
-                if (shouldListen && !listening) {
-                    runOnUiThread(() -> micButton.postDelayed(() -> {
-                        if (activityResumed && !listening) startListening();
-                    }, 500));
-                }
+                afterSpeak();
             });
             if (started) return;
         }
@@ -336,12 +340,25 @@ public class MainActivity extends Activity {
         tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, lastUtteranceId);
     }
 
+    private void afterSpeak() {
+        boolean shouldListen = listenAfterSpeak
+                || AiraMemory.conversationMode(MainActivity.this);
+        listenAfterSpeak = false;
+        if (shouldListen && !listening) {
+            runOnUiThread(() -> micButton.postDelayed(() -> {
+                if (activityResumed && !listening) startListening();
+            }, 400));
+        }
+    }
+
     private boolean airaSpeaking() {
-        return PiperTts.get(this).isSpeaking()
+        return OnlineVoice.get(this).isSpeaking()
+                || PiperTts.get(this).isSpeaking()
                 || (tts != null && tts.isSpeaking());
     }
 
     private void stopSpeaking() {
+        OnlineVoice.get(this).stop();
         PiperTts.get(this).stop();
         if (tts != null) tts.stop();
     }

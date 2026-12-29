@@ -132,7 +132,16 @@ public class SettingsActivity extends Activity {
 
         root.addView(spacer(16));
         root.addView(section("Aira'r voice"));
-        root.addView(row("Bangla neural voice", "Offline manush er moto Bangla voice",
+        root.addView(row("Online Bangla voice (sera quality)",
+                "Internet thakle Google er Bangla meye voice e bolbe",
+                R.drawable.ic_wave, OnlineVoice.enabled(this), v -> {
+                    boolean turningOn = !OnlineVoice.enabled(this);
+                    OnlineVoice.setEnabled(this, turningOn);
+                    buildUi();
+                    if (turningOn) testVoice();
+                }));
+        root.addView(row("Bangla neural voice (offline backup)",
+                "Internet na thakle offline voice e bolbe",
                 R.drawable.ic_spark, PiperTts.enabled(this), v -> {
                     boolean turningOn = !PiperTts.enabled(this);
                     PiperTts.setEnabled(this, turningOn);
@@ -175,6 +184,8 @@ public class SettingsActivity extends Activity {
         keyRow.setOrientation(LinearLayout.HORIZONTAL);
         EditText keyBox = new EditText(this);
         keyBox.setHint("Gemini API key paste koro…");
+        keyBox.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         keyBox.setHintTextColor(Color.parseColor("#6B6B85"));
         keyBox.setTextColor(Color.WHITE);
         keyBox.setBackground(rounded("#1E1E33", 16));
@@ -196,6 +207,26 @@ public class SettingsActivity extends Activity {
         });
         keyRow.addView(saveBtn);
         root.addView(keyRow);
+        Button apiTestBtn = actionButton("API test koro", "#0EA5E9");
+        apiTestBtn.setOnClickListener(v -> {
+            if (!AiBrain.hasKey(this)) {
+                Toast.makeText(this, "Age key save koro", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Toast.makeText(this, "Test kortesi...", Toast.LENGTH_SHORT).show();
+            AiBrain.askAsync(this, "koyta baje", out ->
+                    Toast.makeText(this, out, Toast.LENGTH_LONG).show());
+        });
+        root.addView(apiTestBtn);
+        if (AiBrain.hasKey(this)) {
+            Button keyDeleteBtn = actionButton("API key muche dao", "#DC2626");
+            keyDeleteBtn.setOnClickListener(v -> {
+                AiBrain.saveKey(this, "");
+                Toast.makeText(this, "Key muche dilam", Toast.LENGTH_SHORT).show();
+                buildUi();
+            });
+            root.addView(keyDeleteBtn);
+        }
 
         root.addView(spacer(16));
         root.addView(section("Memory"));
@@ -203,7 +234,7 @@ public class SettingsActivity extends Activity {
                 AiraMemory.memories(this).size() + " ta jinish mone ache",
                 R.drawable.ic_memory, null, v -> showMemory()));
         root.addView(spacer(24));
-        root.addView(text("Aira v3.1 — tomar nijer voice assistant", 13, "#6B6B85", false));
+        root.addView(text("Aira v3.2 — tomar nijer voice assistant", 13, "#6B6B85", false));
     }
 
     // ---------------- actions ----------------
@@ -244,6 +275,18 @@ public class SettingsActivity extends Activity {
     }
 
     private void testVoice() {
+        if (OnlineVoice.enabled(this)) {
+            boolean started = OnlineVoice.get(this).speak(
+                    "Assalamu alaikum Afran, ami Aira. Ekhon amar voice ta kemon "
+                            + "lagche bolo to?", success -> {
+                        if (!success) testOfflineVoice();
+                    });
+            if (started) return;
+        }
+        testOfflineVoice();
+    }
+
+    private void testOfflineVoice() {
         if (PiperTts.enabled(this)) {
             boolean started = PiperTts.get(this).speak(
                     "Assalamu alaikum Afran, ami Aira. Ekhon amar voice ta kemon "

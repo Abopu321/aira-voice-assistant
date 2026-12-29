@@ -77,10 +77,11 @@ public class PiperTts {
                     model.setNumThreads(2);
                     OfflineTtsConfig config = new OfflineTtsConfig();
                     config.setModel(model);
+                    config.setSilenceScale(0.08f);
                     tts = new OfflineTts(appContext.getAssets(), config);
                 }
                 float speed = Math.max(0.7f,
-                        Math.min(1.3f, AiraVoice.rate(appContext)));
+                        Math.min(1.35f, AiraVoice.rate(appContext) * 1.15f));
                 // Sentence by sentence: faster start, interruptible.
                 for (String sentence : BanglaText.toBangla(text)
                         .split("(?<=[.!?\u0964])\\s+")) {
