@@ -387,6 +387,8 @@ public class MainActivity extends Activity {
     private boolean listenWhenMicGranted = false;
     private int aiGeneration = 0;
     private int conversationErrors = 0;
+    private String lastPartial = "";
+    private int noMatchRetries = 0;
     private String lastUtteranceId = "";
     private String pendingSpeak = null;
     private boolean ttsReady = false;
@@ -485,6 +487,26 @@ public class MainActivity extends Activity {
                 }
                 @Override public void onError(int error) {
                     listening = false;
+                    if ((error == SpeechRecognizer.ERROR_NO_MATCH
+                            || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                            && lastPartial != null && lastPartial.trim().length() > 2) {
+                        String heard = lastPartial;
+                        lastPartial = "";
+                        handleCommand(heard);
+                        return;
+                    }
+                    if ((error == SpeechRecognizer.ERROR_NO_MATCH
+                            || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                            || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                            || error == SpeechRecognizer.ERROR_CLIENT)
+                            && activityResumed && noMatchRetries < 1) {
+                        noMatchRetries++;
+                        setStatus("Abar shunchi, ektu jore bolo...");
+                        micButton.postDelayed(() -> {
+                            if (activityResumed && !listening) startListening();
+                        }, 900);
+                        return;
+                    }
                     micButton.setText("AIRA KE BOLO");
                     if (AiraMemory.conversationMode(MainActivity.this)
                             && activityResumed
@@ -508,6 +530,8 @@ public class MainActivity extends Activity {
                 }
                 @Override public void onResults(Bundle results) {
                     conversationErrors = 0;
+                    noMatchRetries = 0;
+                    lastPartial = "";
                     ArrayList<String> matches = results.getStringArrayList(
                             SpeechRecognizer.RESULTS_RECOGNITION);
                     if (matches != null && !matches.isEmpty()) {
@@ -520,6 +544,7 @@ public class MainActivity extends Activity {
                     ArrayList<String> matches = partial.getStringArrayList(
                             SpeechRecognizer.RESULTS_RECOGNITION);
                     if (matches != null && !matches.isEmpty()) {
+                        lastPartial = matches.get(0);
                         heardView.setText("“" + matches.get(0) + "”");
                     }
                 }
@@ -532,7 +557,10 @@ public class MainActivity extends Activity {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-BD");
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200);
         listening = true;
         try {
             recognizer.startListening(intent);

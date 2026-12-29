@@ -130,6 +130,8 @@ public class SpeechmaticsStt {
         long start = System.currentTimeMillis();
         long lastSpeech = start;
         boolean heardSpeech = false;
+        double noiseFloor = 120;
+        int frames = 0;
         try {
             while (!stopRequested) {
                 int read = recorder.read(buffer, 0, buffer.length);
@@ -142,12 +144,17 @@ public class SpeechmaticsStt {
                 }
                 double rms = Math.sqrt(sum / read);
                 long now = System.currentTimeMillis();
-                if (rms > 700) {
+                frames++;
+                if (frames <= 3 && !heardSpeech) {
+                    noiseFloor = Math.max(80, Math.min(noiseFloor, rms));
+                }
+                double threshold = Math.max(180, noiseFloor * 2.2);
+                if (rms > threshold) {
                     heardSpeech = true;
                     lastSpeech = now;
                 }
-                if (heardSpeech && now - lastSpeech > 1200) break;
-                if (!heardSpeech && now - start > 6000) break;
+                if (heardSpeech && now - lastSpeech > 1600) break;
+                if (!heardSpeech && now - start > 8000) break;
                 if (now - start > 15000) break;
             }
         } finally {
