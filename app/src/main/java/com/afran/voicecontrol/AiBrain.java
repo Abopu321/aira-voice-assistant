@@ -28,9 +28,39 @@ public class AiBrain {
 
     private static final String PREFS = "aira";
     private static final String KEY_API = "gemini_api_key";
+    // Free-tier Gemini models (Dec 2026). gemini-2.5-flash is deprecated.
     private static final String[] MODELS = {
-            "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"
+            "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
+            "gemini-4-hydrogen", "gemini-flash-latest"
     };
+
+    public static final String[] PROVIDERS = {"gemini", "groq", "openai"};
+
+    public static String provider(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString("ai_provider", "gemini");
+    }
+
+    public static void setProvider(Context ctx, String provider) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("ai_provider", provider).apply();
+    }
+
+    public static String keyFor(Context ctx, String provider) {
+        if ("gemini".equals(provider)) return getKey(ctx);
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString("api_key_" + provider, "").trim();
+    }
+
+    public static void saveKeyFor(Context ctx, String provider, String key) {
+        if ("gemini".equals(provider)) {
+            saveKey(ctx, key);
+            return;
+        }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("api_key_" + provider, key.replaceAll("\\s+", ""))
+                .apply();
+    }
     private static final java.util.concurrent.ExecutorService EXECUTOR =
             Executors.newSingleThreadExecutor();
 
@@ -39,7 +69,7 @@ public class AiBrain {
     }
 
     public static boolean hasKey(Context ctx) {
-        return !getKey(ctx).isEmpty();
+        return !keyFor(ctx, provider(ctx)).isEmpty();
     }
 
     public static String getKey(Context ctx) {
@@ -78,12 +108,16 @@ public class AiBrain {
             + "Never explain. Output only the command or the ANSWER line.";
 
     public static void askAsync(Context ctx, String userText, Callback callback) {
-        String apiKey = getKey(ctx);
+        String provider = provider(ctx);
+        String apiKey = keyFor(ctx, provider);
         Handler main = new Handler(Looper.getMainLooper());
         EXECUTOR.execute(() -> {
             String result;
             try {
-                result = callGemini(apiKey, userText, AiraMemory.contextForAi(ctx));
+                result = "gemini".equals(provider)
+                        ? callGemini(apiKey, userText, AiraMemory.contextForAi(ctx))
+                        : callOpenAiCompatible(provider, apiKey, userText,
+                                AiraMemory.contextForAi(ctx));
             } catch (Exception e) {
                 result = "ANSWER: Sorry, AI brain e connect korte parlam na ("
                         + e.getClass().getSimpleName() + "). Internet check koro.";
@@ -164,5 +198,70 @@ public class AiBrain {
                 .getJSONObject("content").getJSONArray("parts")
                 .getJSONObject(0).getString("text").trim()
                 .replaceAll("(?s)```[a-z]*", "").replace("`", "").trim(), null};
+    }
+
+    /** Groq and OpenAI share the OpenAI chat-completions format. */
+    private static String callOpenAiCompatible(String provider, String apiKey,
+                                               String userText,
+                                               String memoryContext) throws Exception {
+        boolean groq = "groq".equals(provider);
+        String endpoint = groq
+                ? "https://api.groq.com/openai/v1/chat/completions"
+                : "https://api.openai.com/v1/chat/completions";
+        String[] models = groq
+                ? new String[]{"openai/gpt-oss-20b", "openai/gpt-oss-120b",
+                        "qwen/qwen3.8-27b"}
+                : new String[]{"gpt-5-mini", "gpt-4o-mini"};
+        String lastError = "";
+        for (String model : models) {
+            HttpURLConnection conn = (HttpURLConnection)
+                    new URL(endpoint).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setDoOutput(true);
+            JSONObject body = new JSONObject();
+            body.put("model", model);
+            JSONArray messages = new JSONArray();
+            messages.put(new JSONObject().put("role", "system")
+                    .put("content", SYSTEM_PROMPT + memoryContext));
+            messages.put(new JSONObject().put("role", "user")
+                    .put("content", userText));
+            body.put("messages", messages);
+            body.put("max_tokens", 300);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = conn.getResponseCode();
+            java.io.InputStream stream = code == 200
+                    ? conn.getInputStream() : conn.getErrorStream();
+            StringBuilder sb = new StringBuilder();
+            if (stream != null) {
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) sb.append(line);
+                }
+            }
+            if (code == 200) {
+                JSONObject resp = new JSONObject(sb.toString());
+                return resp.getJSONArray("choices").getJSONObject(0)
+                        .getJSONObject("message").getString("content").trim()
+                        .replaceAll("(?s)```[a-z]*", "").replace("`", "").trim();
+            }
+            String detail = "";
+            try {
+                detail = new JSONObject(sb.toString()).getJSONObject("error")
+                        .optString("message", "");
+            } catch (Exception ignored) {
+            }
+            if (detail.length() > 140) detail = detail.substring(0, 140);
+            lastError = provider + " API error (" + code + ")"
+                    + (detail.isEmpty() ? "" : ": " + detail);
+            if (code != 404 && code != 400) break;
+        }
+        return "ANSWER: " + lastError;
     }
 }

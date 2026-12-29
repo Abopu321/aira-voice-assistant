@@ -177,13 +177,27 @@ public class SettingsActivity extends Activity {
 
         root.addView(spacer(16));
         root.addView(section("AI Brain (optional, free)"));
-        root.addView(row("Gemini API key", AiBrain.hasKey(this)
-                        ? "Key save ache" : "Key nai — free key: aistudio.google.com/apikey",
+        String provider = AiBrain.provider(this);
+        String providerName = "groq".equals(provider) ? "Groq (free)"
+                : "openai".equals(provider) ? "OpenAI" : "Gemini (free)";
+        root.addView(row("AI provider: " + providerName,
+                "Tap kore bodlao: Gemini / Groq / OpenAI — je kono ekta key dilei hobe",
+                R.drawable.ic_spark, null, v -> {
+                    String cur = AiBrain.provider(this);
+                    String next = "gemini".equals(cur) ? "groq"
+                            : "groq".equals(cur) ? "openai" : "gemini";
+                    AiBrain.setProvider(this, next);
+                    buildUi();
+                }));
+        root.addView(row(providerName + " API key", AiBrain.hasKey(this)
+                        ? "Key save ache"
+                        : "Key nai — Gemini: aistudio.google.com/apikey, "
+                                + "Groq: console.groq.com/keys",
                 R.drawable.ic_spark, AiBrain.hasKey(this), null));
         LinearLayout keyRow = new LinearLayout(this);
         keyRow.setOrientation(LinearLayout.HORIZONTAL);
         EditText keyBox = new EditText(this);
-        keyBox.setHint("Gemini API key paste koro…");
+        keyBox.setHint(providerName + " API key paste koro…");
         keyBox.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         keyBox.setHintTextColor(Color.parseColor("#6B6B85"));
@@ -200,7 +214,7 @@ public class SettingsActivity extends Activity {
                 Toast.makeText(this, "Age key ta paste koro", Toast.LENGTH_SHORT).show();
                 return;
             }
-            AiBrain.saveKey(this, key);
+            AiBrain.saveKeyFor(this, AiBrain.provider(this), key);
             keyBox.setText("");
             Toast.makeText(this, "AI Brain ON", Toast.LENGTH_SHORT).show();
             buildUi();
@@ -221,7 +235,7 @@ public class SettingsActivity extends Activity {
         if (AiBrain.hasKey(this)) {
             Button keyDeleteBtn = actionButton("API key muche dao", "#DC2626");
             keyDeleteBtn.setOnClickListener(v -> {
-                AiBrain.saveKey(this, "");
+                AiBrain.saveKeyFor(this, AiBrain.provider(this), "");
                 Toast.makeText(this, "Key muche dilam", Toast.LENGTH_SHORT).show();
                 buildUi();
             });
@@ -273,7 +287,7 @@ public class SettingsActivity extends Activity {
                 AiraMemory.memories(this).size() + " ta jinish mone ache",
                 R.drawable.ic_memory, null, v -> showMemory()));
         root.addView(spacer(24));
-        root.addView(text("Aira v3.3 — tomar nijer voice assistant", 13, "#6B6B85", false));
+        root.addView(text("Aira v3.4 — tomar nijer voice assistant", 13, "#6B6B85", false));
     }
 
     // ---------------- actions ----------------
