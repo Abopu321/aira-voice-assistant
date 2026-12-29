@@ -438,7 +438,31 @@ public class MainActivity extends Activity {
             setStatus("Ei phone e voice recognition nai. Google app update kore dekho.");
             return;
         }
-        WakeWordService.pauseFor(20000);
+        WakeWordService.pauseFor(30000);
+        if (SpeechmaticsStt.enabled(this)) {
+            listening = true;
+            micButton.setText("Shunchi...");
+            setStatus("Bolo, Speechmatics diye shunchi...");
+            SpeechmaticsStt.listen(this, new SpeechmaticsStt.Callback() {
+                @Override public void onResult(String text) {
+                    listening = false;
+                    micButton.setText("AIRA KE BOLO");
+                    micButton.setCompoundDrawablesWithIntrinsicBounds(
+                            0, R.drawable.ic_mic, 0, 0);
+                    conversationErrors = 0;
+                    handleCommand(text);
+                }
+                @Override public void onError(String message) {
+                    listening = false;
+                    micButton.setText("AIRA KE BOLO");
+                    micButton.setCompoundDrawablesWithIntrinsicBounds(
+                            0, R.drawable.ic_mic, 0, 0);
+                    setStatus(message);
+                    speak(message);
+                }
+            });
+            return;
+        }
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener() {
@@ -515,6 +539,7 @@ public class MainActivity extends Activity {
     }
 
     private void stopListening() {
+        SpeechmaticsStt.stopRecording();
         if (recognizer != null) recognizer.cancel();
         listening = false;
         micButton.setText("AIRA KE BOLO");

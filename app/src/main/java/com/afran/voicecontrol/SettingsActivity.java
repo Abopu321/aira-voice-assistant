@@ -229,12 +229,51 @@ public class SettingsActivity extends Activity {
         }
 
         root.addView(spacer(16));
+        root.addView(section("Speechmatics (voice shona)"));
+        root.addView(row("Speechmatics diye shuno",
+                "Google er bodle Speechmatics Bangla recognition (key lagbe)",
+                R.drawable.ic_mic, SpeechmaticsStt.enabled(this), v -> {
+                    SpeechmaticsStt.setEnabled(this,
+                            !SpeechmaticsStt.enabled(this));
+                    buildUi();
+                }));
+        LinearLayout smRow = new LinearLayout(this);
+        smRow.setOrientation(LinearLayout.HORIZONTAL);
+        EditText smBox = new EditText(this);
+        smBox.setHint("Speechmatics API key paste koro...");
+        smBox.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        smBox.setHintTextColor(Color.parseColor("#6B6B85"));
+        smBox.setTextColor(Color.WHITE);
+        smBox.setBackground(rounded("#1E1E33", 16));
+        smBox.setPadding(dp(16), dp(14), dp(16), dp(14));
+        smBox.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        smRow.addView(smBox);
+        Button smSave = smallButton("Save", "#7C3AED");
+        smSave.setOnClickListener(v -> {
+            String key = smBox.getText().toString().trim();
+            if (key.isEmpty()) {
+                Toast.makeText(this, "Age key ta paste koro",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            SpeechmaticsStt.saveKey(this, key);
+            SpeechmaticsStt.setEnabled(this, true);
+            smBox.setText("");
+            Toast.makeText(this, "Speechmatics ON", Toast.LENGTH_SHORT).show();
+            buildUi();
+        });
+        smRow.addView(smSave);
+        root.addView(smRow);
+
+        root.addView(spacer(16));
         root.addView(section("Memory"));
         root.addView(row("Aira'r memory dekho",
                 AiraMemory.memories(this).size() + " ta jinish mone ache",
                 R.drawable.ic_memory, null, v -> showMemory()));
         root.addView(spacer(24));
-        root.addView(text("Aira v3.2 — tomar nijer voice assistant", 13, "#6B6B85", false));
+        root.addView(text("Aira v3.3 — tomar nijer voice assistant", 13, "#6B6B85", false));
     }
 
     // ---------------- actions ----------------
