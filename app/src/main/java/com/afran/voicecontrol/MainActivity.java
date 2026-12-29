@@ -457,8 +457,12 @@ public class MainActivity extends Activity {
                     micButton.setText("AIRA KE BOLO");
                     micButton.setCompoundDrawablesWithIntrinsicBounds(
                             0, R.drawable.ic_mic, 0, 0);
-                    setStatus(message);
-                    speak(message);
+                    setStatus(message + " Google diye shunchi...");
+                    // fall back to Google recognition so the command still works
+                    SpeechmaticsStt.setEnabled(MainActivity.this, false);
+                    micButton.postDelayed(() -> {
+                        if (activityResumed && !listening) startListening();
+                    }, 600);
                 }
             });
             return;

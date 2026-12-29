@@ -34,7 +34,13 @@ public class SpeechmaticsStt {
         void onError(String message);
     }
 
-    private static final String BASE = "https://eu1.asr.api.speechmatics.com/v2";
+    private static final String[] HOSTS = {
+            "https://eu1.asr.api.speechmatics.com/v2",
+            "https://asr.api.speechmatics.com/v2",
+            "https://eu2.asr.api.speechmatics.com/v2",
+            "https://us1.asr.api.speechmatics.com/v2"
+    };
+    private static String base = HOSTS[0];
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static volatile boolean recording = false;
     private static volatile boolean stopRequested = false;
@@ -81,7 +87,20 @@ public class SpeechmaticsStt {
                     main.post(() -> callback.onError("Kichu shunte pai nai, abar bolo."));
                     return;
                 }
-                String jobId = createJob(apiKey, wav);
+                String jobId = null;
+                Exception lastError = null;
+                for (String host : HOSTS) {
+                    base = host;
+                    try {
+                        jobId = createJob(apiKey, wav);
+                        break;
+                    } catch (Exception e) {
+                        lastError = e;
+                        if (e.getMessage() == null
+                                || !e.getMessage().contains("key kaj")) throw e;
+                    }
+                }
+                if (jobId == null) throw lastError;
                 String transcript = pollTranscript(apiKey, jobId);
                 if (transcript == null || transcript.trim().isEmpty()) {
                     main.post(() -> callback.onError("Speechmatics kichu bujhte parlo na."));
@@ -176,7 +195,7 @@ public class SpeechmaticsStt {
     private static String createJob(String apiKey, byte[] wav) throws Exception {
         String boundary = "aira" + System.currentTimeMillis();
         HttpURLConnection conn = (HttpURLConnection)
-                new URL(BASE + "/jobs").openConnection();
+                new URL(base + "/jobs").openConnection();
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         conn.setRequestProperty("Content-Type",
@@ -200,9 +219,13 @@ public class SpeechmaticsStt {
                     .getBytes(StandardCharsets.UTF_8));
         }
         String body = readBody(conn);
+        if (conn.getResponseCode() == 401 || conn.getResponseCode() == 403) {
+            throw new Exception("key kaj korche na ("
+                    + conn.getResponseCode() + "). Settings e notun "
+                    + "Speechmatics key bosao.");
+        }
         if (conn.getResponseCode() >= 300) {
-            throw new Exception("job create " + conn.getResponseCode()
-                    + " " + trim(body));
+            throw new Exception("job create " + conn.getResponseCode());
         }
         return new JSONObject(body).getString("id");
     }
@@ -211,34 +234,32 @@ public class SpeechmaticsStt {
         for (int i = 0; i < 40; i++) {
             Thread.sleep(1000);
             HttpURLConnection conn = (HttpURLConnection)
-                    new URL(BASE + "/jobs/" + jobId).openConnection();
+                    new URL(base + "/jobs/" + jobId).openConnection();
             conn.setRequestProperty("Authorization", "Bearer " + apiKey);
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(15000);
             String body = readBody(conn);
             if (conn.getResponseCode() >= 300) {
-                throw new Exception("job check " + conn.getResponseCode()
-                        + " " + trim(body));
+                throw new Exception("job check " + conn.getResponseCode());
             }
             JSONObject job = new JSONObject(body).optJSONObject("job");
             String status = job != null ? job.optString("status") : "";
             if ("done".equals(status)) break;
             if ("rejected".equals(status) || "deleted".equals(status)
                     || "expired".equals(status)) {
-                throw new Exception("job " + status + " " + trim(body));
+                throw new Exception("job " + status);
             }
             if (i == 39) throw new Exception("timeout, transcript ashte deri hocche");
         }
         HttpURLConnection conn = (HttpURLConnection) new URL(
-                BASE + "/jobs/" + jobId + "/transcript?format=json-v2")
+                base + "/jobs/" + jobId + "/transcript?format=json-v2")
                 .openConnection();
         conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(15000);
         String body = readBody(conn);
         if (conn.getResponseCode() >= 300) {
-            throw new Exception("transcript " + conn.getResponseCode()
-                    + " " + trim(body));
+            throw new Exception("transcript " + conn.getResponseCode());
         }
         JSONObject resp = new JSONObject(body);
         JSONArray results = resp.optJSONArray("results");

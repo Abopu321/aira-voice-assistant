@@ -324,6 +324,26 @@ public class CommandEngine {
                 return "Camera khullam.";
             }
 
+            // ---- YouTube search ----
+            if (cmd.contains("youtube") || cmd.contains("ইউটিউব")) {
+                String ytQuery = extractYouTubeQuery(cmd);
+                if (ytQuery != null && !ytQuery.isEmpty()) {
+                    Intent yt = new Intent(Intent.ACTION_SEARCH);
+                    yt.setPackage("com.google.android.youtube");
+                    yt.putExtra("query", ytQuery);
+                    yt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        ctx.startActivity(yt);
+                    } catch (Exception e) {
+                        ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                                "https://www.youtube.com/results?search_query="
+                                        + Uri.encode(ytQuery)))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    }
+                    return "YouTube e \"" + ytQuery + "\" search korlam.";
+                }
+            }
+
             // ---- Web search ----
             String query = extractSearchQuery(cmd);
             if (query != null && !query.isEmpty()) {
@@ -998,6 +1018,23 @@ public class CommandEngine {
             return cmd.replace(" search koro", "").replace("google e ", "").trim();
         }
         return null;
+    }
+
+    private static String extractYouTubeQuery(String cmd) {
+        String q = cmd;
+        // quoted part wins: search kor "raad vai yt" ...
+        int first = q.indexOf('"');
+        int last = q.lastIndexOf('"');
+        if (first >= 0 && last > first) {
+            return q.substring(first + 1, last).trim();
+        }
+        q = q.replaceAll("(?i)youtube( open)?( kore)?( e)?", " ")
+                .replaceAll("(?i)search( koro| kor| kore)?", " ")
+                .replaceAll("(?i)\\b(open|kore|kholo|chalao|video|channel|chanal)\\b", " ")
+                .replaceAll("\\s+", " ").trim();
+        if (q.length() < 2) return null;
+        if (!cmd.contains("search")) return null;
+        return q;
     }
 
     private static String extractAppName(String cmd) {

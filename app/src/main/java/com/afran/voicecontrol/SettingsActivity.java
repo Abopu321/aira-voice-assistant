@@ -287,7 +287,7 @@ public class SettingsActivity extends Activity {
                 AiraMemory.memories(this).size() + " ta jinish mone ache",
                 R.drawable.ic_memory, null, v -> showMemory()));
         root.addView(spacer(24));
-        root.addView(text("Aira v3.4 — tomar nijer voice assistant", 13, "#6B6B85", false));
+        root.addView(text("Aira v3.5 — tomar nijer voice assistant", 13, "#6B6B85", false));
     }
 
     // ---------------- actions ----------------
