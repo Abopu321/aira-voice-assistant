@@ -583,6 +583,7 @@ public class MainActivity extends Activity {
         String lower = cmd.trim().toLowerCase(java.util.Locale.ROOT);
         if (lower.equals("thamo") || lower.equals("stop") || lower.equals("chup")
                 || lower.equals("chup koro")) {
+            ScreenAgent.stop();
             stopSpeaking();
             setStatus("Thamlam. Bolo, ki bolba?");
             return;
@@ -596,6 +597,28 @@ public class MainActivity extends Activity {
             return;
         }
         String reply = CommandEngine.execute(this, cmd);
+        if (reply.startsWith(CommandEngine.SCREEN_MARKER)) {
+            String task = reply.substring(CommandEngine.SCREEN_MARKER.length());
+            String startMsg = "Thik ache, screen dekhe kaj ta kori. "
+                    + "Thamate chaile Aira khule thamo bolo.";
+            setStatus(startMsg + "\nTask: " + task);
+            speak(startMsg);
+            AiraMemory.addHistory(this, cmd, startMsg);
+            // Step aside so Screen AI sees the app behind Aira, not Aira.
+            moveTaskToBack(true);
+            ScreenAgent.start(this, task, new ScreenAgent.Listener() {
+                @Override public void onProgress(String msg) {
+                    if (!isDestroyed()) setStatus(msg);
+                }
+                @Override public void onDone(String msg) {
+                    if (isDestroyed()) return;
+                    setStatus(msg);
+                    speak(msg);
+                    AiraMemory.addHistory(MainActivity.this, cmd, msg);
+                }
+            });
+            return;
+        }
         if (reply.startsWith(CommandEngine.AI_MARKER)) {
             setStatus("Aira bhabche...");
             final int generation = ++aiGeneration;
@@ -607,6 +630,10 @@ public class MainActivity extends Activity {
                 } else {
                     // AI translated it into a known command: run it.
                     finalReply = CommandEngine.execute(this, aiOutput);
+                    if (finalReply.startsWith(CommandEngine.SCREEN_MARKER)) {
+                        handleCommand(aiOutput);
+                        return;
+                    }
                     if (finalReply.startsWith(CommandEngine.AI_MARKER)) {
                         finalReply = "Bujhlam na, arekbar onno bhabe bolo.";
                     }

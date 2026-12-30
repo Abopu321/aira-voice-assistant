@@ -72,3 +72,12 @@ App reply voice eo bolbe (Text-to-Speech).
 ## Source / rebuild
 Java, kono library dependency nai. Android Studio te khulle Gradle diye build hobe,
 ba `./build-apk.sh` chalale manual build hobe (toolchain/ folder lagbe).
+
+## Screen AI (v3.7, Joyride mode — Pro lagbe na)
+- "Screen dekhe YouTube khule lofi gan search koro" / "Screen dekhe bolo ki ache"
+  bolle Aira screen er screenshot + element list tomar nijer free Gemini key
+  diye AI ke pathiye step-by-step tap/swipe/type kore kaj ta kore (max 12 step).
+- Settings > Screen AI theke on/off. Thamate Aira khule "thamo" bolo.
+- Safety: password field ar banking/wallet app e nijei theme jay; taka
+  pathano/delete type kaj e age jiggesh kore. Screenshot shudhu command
+  dilei jay, tomar key diye.

@@ -2,19 +2,28 @@ package com.afran.voicecontrol;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.graphics.Bitmap;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 import android.util.DisplayMetrics;
+import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.io.ByteArrayOutputStream;
 import java.util.List;
+import java.util.concurrent.Executors;
 
 public class ControlAccessibilityService extends AccessibilityService {
 
     private static ControlAccessibilityService instance;
+
+    private static final java.util.concurrent.ExecutorService SHOT_EXECUTOR =
+            Executors.newSingleThreadExecutor();
 
     public static ControlAccessibilityService get() {
         return instance;
@@ -237,6 +246,150 @@ public class ControlAccessibilityService extends AccessibilityService {
 
     public boolean clearFocusedField() {
         return typeText("", false);
+    }
+
+    // ---------- Screen AI (Joyride-style screen control, own engine) ----------
+
+    /** Tap at normalized 0..1000 coordinates (as the AI returns them). */
+    public boolean tapAt1000(int x1000, int y1000) {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float x = clamp1000(x1000) / 1000f * dm.widthPixels;
+        float y = clamp1000(y1000) / 1000f * dm.heightPixels;
+        return swipe(x, y, x, y, 70);
+    }
+
+    public boolean longPressAt1000(int x1000, int y1000) {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float x = clamp1000(x1000) / 1000f * dm.widthPixels;
+        float y = clamp1000(y1000) / 1000f * dm.heightPixels;
+        return swipe(x, y, x, y, 650);
+    }
+
+    public boolean swipe1000(int x1, int y1, int x2, int y2) {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        return swipe(clamp1000(x1) / 1000f * dm.widthPixels,
+                clamp1000(y1) / 1000f * dm.heightPixels,
+                clamp1000(x2) / 1000f * dm.widthPixels,
+                clamp1000(y2) / 1000f * dm.heightPixels, 350);
+    }
+
+    private static int clamp1000(int v) {
+        return Math.max(0, Math.min(1000, v));
+    }
+
+    public String foregroundPackage() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        return root == null ? "" : String.valueOf(root.getPackageName());
+    }
+
+    public static class ScreenDump {
+        public String pkg = "";
+        public String elements = "";
+        public boolean hasPasswordField = false;
+    }
+
+    /** Visible texts/buttons with normalized bounds, for the AI to ground on. */
+    public ScreenDump dumpScreen() {
+        ScreenDump dump = new ScreenDump();
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return dump;
+        dump.pkg = String.valueOf(root.getPackageName());
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        StringBuilder sb = new StringBuilder();
+        int[] budget = {400, 0}; // nodes to visit, lines emitted
+        dumpNode(root, sb, dm, budget, dump, 0);
+        dump.elements = sb.toString();
+        return dump;
+    }
+
+    private void dumpNode(AccessibilityNodeInfo node, StringBuilder sb,
+                          DisplayMetrics dm, int[] budget, ScreenDump dump, int depth) {
+        if (node == null || depth > 30 || budget[0]-- <= 0 || budget[1] >= 120) return;
+        if (node.isVisibleToUser()) {
+            if (node.isPassword()) dump.hasPasswordField = true;
+            CharSequence text = node.getText();
+            CharSequence desc = node.getContentDescription();
+            String label = text != null && text.length() > 0 ? text.toString()
+                    : desc != null ? desc.toString() : "";
+            label = label.replaceAll("\\s+", " ").trim();
+            if (!label.isEmpty() && !node.isPassword()) {
+                if (label.length() > 80) label = label.substring(0, 80);
+                Rect b = new Rect();
+                node.getBoundsInScreen(b);
+                if (b.width() > 0 && b.height() > 0) {
+                    int cx = (int) ((b.centerX() / (float) dm.widthPixels) * 1000);
+                    int cy = (int) ((b.centerY() / (float) dm.heightPixels) * 1000);
+                    sb.append("- \"").append(label).append("\" at (")
+                            .append(clamp1000(cx)).append(",").append(clamp1000(cy)).append(")");
+                    if (node.isClickable()) sb.append(" [tap]");
+                    if (node.isEditable()) sb.append(" [edit]");
+                    if (node.isScrollable()) sb.append(" [scroll]");
+                    if (node.isFocused()) sb.append(" [focused]");
+                    sb.append("\n");
+                    budget[1]++;
+                }
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            dumpNode(node.getChild(i), sb, dm, budget, dump, depth + 1);
+        }
+    }
+
+    public interface ShotCallback {
+        /** Base64 JPEG (scaled down), or null if capture is unavailable. */
+        void onShot(String base64Jpeg);
+    }
+
+    /** Capture the screen as a small JPEG for the vision model (API 30+). */
+    public void captureScreenshot(ShotCallback callback) {
+        if (Build.VERSION.SDK_INT < 30) {
+            callback.onShot(null);
+            return;
+        }
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY,
+                    SHOT_EXECUTOR,
+                    new TakeScreenshotCallback() {
+                        @Override
+                        public void onSuccess(ScreenshotResult result) {
+                            String encoded = null;
+                            try {
+                                Bitmap bmp = Bitmap.wrapHardwareBuffer(
+                                        result.getHardwareBuffer(), result.getColorSpace());
+                                if (bmp != null) {
+                                    Bitmap soft = bmp.copy(Bitmap.Config.ARGB_8888, false);
+                                    bmp.recycle();
+                                    if (soft != null) {
+                                        int w = soft.getWidth(), h = soft.getHeight();
+                                        if (w > 720) {
+                                            Bitmap scaled = Bitmap.createScaledBitmap(
+                                                    soft, 720, h * 720 / w, true);
+                                            soft.recycle();
+                                            soft = scaled;
+                                        }
+                                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                                        soft.compress(Bitmap.CompressFormat.JPEG, 65, out);
+                                        soft.recycle();
+                                        encoded = Base64.encodeToString(
+                                                out.toByteArray(), Base64.NO_WRAP);
+                                    }
+                                }
+                            } catch (Exception ignored) {
+                            } finally {
+                                try { result.getHardwareBuffer().close(); }
+                                catch (Exception ignored) { }
+                            }
+                            callback.onShot(encoded);
+                        }
+
+                        @Override
+                        public void onFailure(int errorCode) {
+                            callback.onShot(null);
+                        }
+                    });
+        } catch (Exception e) {
+            callback.onShot(null);
+        }
     }
 
     private boolean swipe(float x1, float y1, float x2, float y2) {

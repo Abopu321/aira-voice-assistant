@@ -243,6 +243,25 @@ public class SettingsActivity extends Activity {
         }
 
         root.addView(spacer(16));
+        root.addView(section("Screen AI (Joyride mode, Pro lagbe na)"));
+        root.addView(row("Screen AI",
+                ScreenAgent.enabled(this)
+                        ? "ON — \"screen dekhe ...\" bollei Aira screen dekhe "
+                                + "tap/swipe/type kore kaj korbe (free Gemini key diye)"
+                        : "OFF — on korle \"screen dekhe ...\" command kaj korbe",
+                R.drawable.ic_spark, ScreenAgent.enabled(this), v -> {
+                    ScreenAgent.setEnabled(this, !ScreenAgent.enabled(this));
+                    buildUi();
+                }));
+        root.addView(text("Kivabe bolba: \"screen dekhe YouTube khule lofi gan "
+                + "search koro\", \"screen dekhe bolo ki ache\", \"screen e "
+                + "settings khule wifi on koro\". Thamate: Aira khule \"thamo\" bolo. "
+                + "Privacy: shudhu command dilei screenshot tomar nijer API key diye "
+                + "AI te jay; password field ar banking/wallet app e Screen AI "
+                + "nijei theme jay. Taka pathano/delete type kaj e age jiggesh korbe.",
+                13, "#A5A5C0", false));
+
+        root.addView(spacer(16));
         root.addView(section("Speechmatics (voice shona)"));
         root.addView(row("Speechmatics diye shuno",
                 "Google er bodle Speechmatics Bangla recognition (key lagbe)",

@@ -41,6 +41,9 @@ public class CommandEngine {
     /** Prefix meaning: caller should ask the AI brain with the rest. */
     public static final String AI_MARKER = "\u0001AI:";
 
+    /** Prefix meaning: caller should run Screen AI with the rest as task. */
+    public static final String SCREEN_MARKER = "\u0001SCREEN:";
+
     private static boolean torchOn = false;
 
     // Pending disambiguation: "2 ta Niloy pailam, konta?"
@@ -83,6 +86,33 @@ public class CommandEngine {
                 String handled = handleConfirmation(ctx, cmd);
                 if (handled != null) return handled;
                 clearConfirmation();
+            }
+
+            // ---- Screen AI (Joyride-style, no Pro): "screen dekhe ..." ----
+            if (ScreenAgent.isRunning() && containsAny(cmd, "thamo", "stop",
+                    "screen bondho", "screen thamo", "থামো")) {
+                ScreenAgent.stop();
+                return "Screen AI thamiye dilam.";
+            }
+            String screenTask = extractScreenTask(cmd, rawInput);
+            if (screenTask != null) {
+                if (!ScreenAgent.enabled(ctx)) {
+                    return "Screen AI off ache. Settings theke Screen AI on koro.";
+                }
+                if (!ControlAccessibilityService.isRunning()) {
+                    return "Age Aira Accessibility on koro, na hole ami screen "
+                            + "dekhte/control korte parbo na.";
+                }
+                if (!AiBrain.hasScreenKey(ctx)) {
+                    return "Screen AI er jonno free Gemini API key lagbe. "
+                            + "Settings > AI Brain e key ta save koro "
+                            + "(aistudio.google.com/apikey theke free paba). Pro lagbe na.";
+                }
+                if (screenTask.isEmpty()) {
+                    return "Evabe bolo: \"screen dekhe YouTube khule lofi gan "
+                            + "search koro\" ba \"screen dekhe bolo ki ache\".";
+                }
+                return SCREEN_MARKER + screenTask;
             }
 
             // ---- Persistent memory ----
@@ -1045,6 +1075,28 @@ public class CommandEngine {
         if (cmd.startsWith("open ")) return cmd.substring(5).trim();
         if (cmd.startsWith("kholo ")) return cmd.substring(6).trim();
         return null;
+    }
+
+    /** Screen AI task after "screen dekhe / screen e / joyride mode ...",
+     *  preserving the original casing (for typing). Null = not a screen command. */
+    private static String extractScreenTask(String cmd, String rawInput) {
+        // Only at the start, so a message body containing "screen dekhe"
+        // (e.g. WhatsApp e bolo screen dekhe asho) is never hijacked.
+        boolean trigger = cmd.startsWith("screen dekhe") || cmd.startsWith("স্ক্রিন দেখে")
+                || cmd.startsWith("screen control") || cmd.startsWith("screen agent")
+                || cmd.startsWith("joyride mode")
+                || cmd.startsWith("screen e ") || cmd.startsWith("screen-e ");
+        if (!trigger) return null;
+        Matcher m = Pattern.compile(
+                "(?i)(screen\\s*(dekhe|control|agent|e\\b|-e\\b)|joyride\\s*mode|স্ক্রিন\\s*দেখে)[\\s,:-]*")
+                .matcher(rawInput);
+        String task = m.find() ? rawInput.substring(m.end()).trim() : rawInput.trim();
+        return task.replaceAll("[।.!?]+$", "").trim();
+    }
+
+    /** For ScreenAgent's open_app action. Returns the app label or null. */
+    public static String openAppByNamePublic(Context ctx, String appName) {
+        return openAppByName(ctx, appName);
     }
 
     private static String openAppByName(Context ctx, String appName) {
